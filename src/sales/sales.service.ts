@@ -119,12 +119,14 @@ export class SalesService {
     const qb = this.salesRepository
       .createQueryBuilder('sale')
       .leftJoinAndSelect('sale.items', 'items')
-      .leftJoin('users', 'user', 'user.id = sale.createdByUserId')
-      .addSelect(['user.name', 'user.email', 'user.role'])
+      .leftJoin('users', 'createdBy', 'createdBy.id = sale.createdByUserId')
       .leftJoin('users', 'manager', 'manager.id = sale.managerId')
-      .addSelect(['manager.name'])
       .leftJoin('users', 'salesStaff', 'salesStaff.id = sale.salesStaffId')
-      .addSelect(['salesStaff.name'])
+      .addSelect('createdBy.name', 'createdByName')
+      .addSelect('createdBy.email', 'createdByEmail')
+      .addSelect('createdBy.role', 'createdByRole')
+      .addSelect('manager.name', 'managerName')
+      .addSelect('salesStaff.name', 'salesStaffName')
       .where('sale.storeId = :storeId', { storeId: currentUser.storeId })
       .orderBy('sale.createdAt', 'DESC');
 
@@ -136,12 +138,12 @@ export class SalesService {
       qb.andWhere('sale.createdByUserId = :userId', { userId: currentUser.sub });
     }
 
-    const sales = await qb.getMany();
-    return sales.map((sale: any) => ({
+    const { entities, raw } = await qb.getRawAndEntities();
+    return entities.map((sale, index) => ({
       ...sale,
-      createdByUser: sale.user_name ? { name: sale.user_name, email: sale.user_email } : null,
-      managerName: sale.manager_name || (sale.user_role === 'super_admin' ? 'Owner' : null),
-      salesStaffName: sale.salesStaff_name || null,
+      createdByUser: raw[index].createdByName ? { name: raw[index].createdByName, email: raw[index].createdByEmail } : null,
+      managerName: raw[index].managerName || (raw[index].createdByRole === 'super_admin' ? 'Owner' : null),
+      salesStaffName: raw[index].salesStaffName || null,
     }));
   }
 
