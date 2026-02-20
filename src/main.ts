@@ -20,6 +20,7 @@ async function bootstrap() {
     new ValidationPipe({
       whitelist: true,
       transform: true,
+      transformOptions: { enableImplicitConversion: true },
       forbidNonWhitelisted: true,
     }),
   );
@@ -34,6 +35,8 @@ async function bootstrap() {
   SwaggerModule.setup('api/docs', app, doc);
 
   await app.listen(port);
+  console.log(`✅ Application is running on: http://localhost:${port}`);
+  console.log(`📚 Swagger docs available at: http://localhost:${port}/api/docs`);
 }
 
 bootstrap();

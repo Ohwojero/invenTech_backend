@@ -18,6 +18,12 @@ export class Sale extends AppBaseEntity {
   @Column({ type: 'uuid' })
   createdByUserId!: string;
 
+  @Column({ type: 'uuid', nullable: true })
+  managerId?: string;
+
+  @Column({ type: 'uuid', nullable: true })
+  salesStaffId?: string;
+
   @Column({ nullable: true })
   customerName?: string;
 

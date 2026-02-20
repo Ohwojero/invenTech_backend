@@ -12,7 +12,8 @@
     "migration:generate": "yarn typeorm migration:generate src/database/migrations/AutoMigration",
     "migration:run": "yarn typeorm migration:run",
     "migration:revert": "yarn typeorm migration:revert",
-    "seed:admin": "ts-node src/database/seeds/seed-admin.ts"
+    "seed:admin": "ts-node src/database/seeds/seed-admin.ts",
+    "seed:owner": "ts-node src/database/seeds/seed-platform-owner.ts"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.12",

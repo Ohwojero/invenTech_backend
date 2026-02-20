@@ -39,6 +39,14 @@ export class CreateSaleDto {
   @IsString()
   customerPhone?: string;
 
+  @IsOptional()
+  @IsString()
+  managerId?: string;
+
+  @IsOptional()
+  @IsString()
+  salesStaffId?: string;
+
   @IsEnum(PaymentMethod)
   paymentMethod!: PaymentMethod;
 

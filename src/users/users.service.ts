@@ -45,21 +45,41 @@ export class UsersService {
   }
 
   async findAll(currentUser: JwtPayload): Promise<User[]> {
-    const where =
+    const where: any =
       currentUser.role === UserRole.PLATFORM_OWNER ? {} : { storeId: currentUser.storeId };
-    return this.usersRepository.find({
+    
+    const users = await this.usersRepository.find({
       where,
       relations: ['branch'],
       order: { createdAt: 'DESC' },
     });
+    
+    // Platform owner sees ALL accounts
+    if (currentUser.role === UserRole.PLATFORM_OWNER) {
+      return users.filter(user => user.role !== UserRole.PLATFORM_OWNER);
+    }
+    
+    // Other users: filter out super_admin and platform_owner from staff list
+    return users.filter(user => 
+      user.role !== UserRole.SUPER_ADMIN && 
+      user.role !== UserRole.PLATFORM_OWNER
+    );
   }
 
   async findOne(currentUser: JwtPayload, id: string): Promise<User> {
     const user = await this.usersRepository.findOne({ where: { id }, relations: ['branch'] });
     if (!user) throw new NotFoundException('User not found');
-    if (currentUser.role !== UserRole.PLATFORM_OWNER && user.storeId !== currentUser.storeId) {
+    
+    // Platform owner can access all users
+    if (currentUser.role === UserRole.PLATFORM_OWNER) {
+      return user;
+    }
+    
+    // Other users can only access users in their store
+    if (user.storeId !== currentUser.storeId) {
       throw new NotFoundException('User not found');
     }
+    
     return user;
   }
 
@@ -93,6 +113,7 @@ export class UsersService {
       user.branchId = dto.branchId ?? undefined;
     }
     if (dto.password) user.passwordHash = await bcrypt.hash(dto.password, 10);
+    if (dto.isActive !== undefined) user.isActive = dto.isActive;
 
     return this.usersRepository.save(user);
   }

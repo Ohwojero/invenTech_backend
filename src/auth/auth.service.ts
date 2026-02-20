@@ -29,23 +29,50 @@ export class AuthService {
   ) {}
 
   async register(dto: RegisterDto) {
+    console.log('[AUTH] ===== REGISTRATION START =====');
+    console.log('[AUTH] Received dto:', JSON.stringify(dto));
+    
     if (dto.role !== UserRole.SUPER_ADMIN) {
+      console.log('[AUTH] Registration failed: Invalid role:', dto.role);
       throw new BadRequestException('Only super admin registration is allowed');
     }
     if (dto.accountType === AccountType.INDIVIDUAL && dto.branchId) {
+      console.log('[AUTH] Registration failed: Individual account with branch');
       throw new BadRequestException('Individual accounts cannot be assigned to a branch');
     }
 
+    console.log('[AUTH] Checking for existing user with email:', dto.email);
     const existing = await this.usersRepository.findOne({ where: { email: dto.email } });
-    if (existing) throw new ConflictException('Email already exists');
+    if (existing) {
+      console.log('[AUTH] Registration failed: Email already exists:', dto.email);
+      throw new ConflictException('Email already exists');
+    }
+    console.log('[AUTH] No existing user found, proceeding with registration');
 
+    console.log('[AUTH] Creating store:', dto.storeName);
     const store = this.storesRepository.create({
       name: dto.storeName,
       accountType: dto.accountType,
     });
-    const savedStore = await this.storesRepository.save(store);
+    console.log('[AUTH] Store entity created:', store);
+    
+    let savedStore: Store;
+    try {
+      savedStore = await this.storesRepository.save(store);
+      console.log('[AUTH] ✅ Store saved successfully with ID:', savedStore.id);
+      
+      // Verify store was actually saved
+      const verifyStore = await this.storesRepository.findOne({ where: { id: savedStore.id } });
+      console.log('[AUTH] Store verification:', verifyStore ? 'Found in DB' : 'NOT FOUND IN DB');
+    } catch (error) {
+      console.error('[AUTH] ❌ Error saving store:', error);
+      throw error;
+    }
 
+    console.log('[AUTH] Creating user with storeId:', savedStore.id);
     const passwordHash = await bcrypt.hash(dto.password, 10);
+    console.log('[AUTH] Password hashed successfully');
+    
     const user = this.usersRepository.create({
       email: dto.email,
       name: dto.name,
@@ -54,19 +81,57 @@ export class AuthService {
       accountType: dto.accountType,
       branchId: dto.accountType === AccountType.INDIVIDUAL ? undefined : (dto.branchId ?? undefined),
       storeId: savedStore.id,
+      isActive: true,
     });
-    const savedUser = await this.usersRepository.save(user);
+    console.log('[AUTH] User entity created:', { email: user.email, storeId: user.storeId });
+    
+    let savedUser: User;
+    try {
+      savedUser = await this.usersRepository.save(user);
+      console.log('[AUTH] ✅ User saved successfully with ID:', savedUser.id);
+      
+      // Verify user was actually saved
+      const verifyUser = await this.usersRepository.findOne({ where: { id: savedUser.id } });
+      console.log('[AUTH] User verification:', verifyUser ? 'Found in DB' : 'NOT FOUND IN DB');
+    } catch (error) {
+      console.error('[AUTH] ❌ Error saving user:', error);
+      // Rollback: delete the store if user creation fails
+      try {
+        await this.storesRepository.remove(savedStore);
+        console.log('[AUTH] Store rolled back due to user creation failure');
+      } catch (rollbackError) {
+        console.error('[AUTH] Error rolling back store:', rollbackError);
+      }
+      throw error;
+    }
 
+    console.log('[AUTH] ===== REGISTRATION SUCCESS =====');
     return this.issueTokens(savedUser);
   }
 
   async login(dto: LoginDto) {
+    console.log('[AUTH] ===== LOGIN START =====');
+    console.log('[AUTH] Login attempt for email:', dto.email);
+    
     const user = await this.usersRepository.findOne({ where: { email: dto.email } });
-    if (!user) throw new UnauthorizedException('Invalid credentials');
+    console.log('[AUTH] User found:', user ? 'Yes' : 'No');
+    
+    if (!user) {
+      console.log('[AUTH] Login failed: User not found');
+      throw new UnauthorizedException('Invalid credentials');
+    }
 
+    console.log('[AUTH] User details:', { id: user.id, email: user.email, role: user.role });
+    
     const valid = await bcrypt.compare(dto.password, user.passwordHash);
-    if (!valid) throw new UnauthorizedException('Invalid credentials');
+    console.log('[AUTH] Password valid:', valid ? 'Yes' : 'No');
+    
+    if (!valid) {
+      console.log('[AUTH] Login failed: Invalid password');
+      throw new UnauthorizedException('Invalid credentials');
+    }
 
+    console.log('[AUTH] ===== LOGIN SUCCESS =====');
     return this.issueTokens(user);
   }
 
@@ -127,7 +192,11 @@ export class AuthService {
       branchId: user.branchId ?? null,
     };
 
-    const refreshPayload: RefreshJwtPayload = { ...jwtPayload, tokenId };
+    const refreshPayload: RefreshJwtPayload = {
+      ...jwtPayload,
+      tokenId,
+    };
+
     const accessToken = await this.jwtService.signAsync(jwtPayload, {
       secret: this.config.get<string>('jwt.accessSecret'),
       expiresIn: this.config.get<string>('jwt.accessExpires'),
@@ -158,6 +227,7 @@ export class AuthService {
         accountType: user.accountType,
         storeId: user.storeId,
         branchId: user.branchId ?? null,
+        isActive: user.isActive,
       },
     };
   }

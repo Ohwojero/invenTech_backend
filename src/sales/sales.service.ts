@@ -41,22 +41,25 @@ export class SalesService {
       }
 
       const subtotal = dto.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
-      const tax = Number((subtotal * 0.075).toFixed(2));
-      const total = subtotal + tax;
+      const total = subtotal;
 
       const sale = salesRepository.create({
         saleNumber: this.generateSaleNumber(),
         storeId: currentUser.storeId,
         branchId,
         createdByUserId: currentUser.sub,
+        managerId: dto.managerId || (currentUser.role === UserRole.BRANCH_MANAGER || currentUser.role === UserRole.SUPER_ADMIN ? currentUser.sub : undefined),
+        salesStaffId: dto.salesStaffId || (currentUser.role === UserRole.SALES_STAFF ? currentUser.sub : undefined),
         customerName: dto.customerName,
         customerPhone: dto.customerPhone,
         subtotal: subtotal.toFixed(2),
-        tax: tax.toFixed(2),
+        tax: '0.00',
         total: total.toFixed(2),
         paymentMethod: dto.paymentMethod,
         status: dto.status ?? SaleStatus.COMPLETED,
       });
+
+      const savedSale = await salesRepository.save(sale);
 
       const items = [];
       for (const item of dto.items) {
@@ -95,19 +98,20 @@ export class SalesService {
         }
 
         const saleItem = saleItemsRepository.create({
+          saleId: savedSale.id,
           phoneId: item.phoneId,
           accessoryId: item.accessoryId,
           itemName: item.itemName,
           quantity: item.quantity,
           unitPrice: item.unitPrice.toFixed(2),
           totalPrice: (item.unitPrice * item.quantity).toFixed(2),
-          sale,
         });
         items.push(saleItem);
       }
 
-      sale.items = items;
-      return salesRepository.save(sale);
+      await saleItemsRepository.save(items);
+      savedSale.items = items;
+      return savedSale;
     });
   }
 
@@ -115,18 +119,30 @@ export class SalesService {
     const qb = this.salesRepository
       .createQueryBuilder('sale')
       .leftJoinAndSelect('sale.items', 'items')
+      .leftJoin('users', 'user', 'user.id = sale.createdByUserId')
+      .addSelect(['user.name', 'user.email', 'user.role'])
+      .leftJoin('users', 'manager', 'manager.id = sale.managerId')
+      .addSelect(['manager.name'])
+      .leftJoin('users', 'salesStaff', 'salesStaff.id = sale.salesStaffId')
+      .addSelect(['salesStaff.name'])
       .where('sale.storeId = :storeId', { storeId: currentUser.storeId })
       .orderBy('sale.createdAt', 'DESC');
 
     if (currentUser.role === UserRole.BRANCH_MANAGER && currentUser.branchId) {
-      qb.andWhere('sale.branchId = :branchId', { branchId: currentUser.branchId });
+      qb.andWhere('(sale.branchId = :branchId OR sale.branchId IS NULL)', { branchId: currentUser.branchId });
     }
 
     if (currentUser.role === UserRole.SALES_STAFF) {
       qb.andWhere('sale.createdByUserId = :userId', { userId: currentUser.sub });
     }
 
-    return qb.getMany();
+    const sales = await qb.getMany();
+    return sales.map((sale: any) => ({
+      ...sale,
+      createdByUser: sale.user_name ? { name: sale.user_name, email: sale.user_email } : null,
+      managerName: sale.manager_name || (sale.user_role === 'super_admin' ? 'Owner' : null),
+      salesStaffName: sale.salesStaff_name || null,
+    }));
   }
 
   async findOne(currentUser: JwtPayload, id: string) {

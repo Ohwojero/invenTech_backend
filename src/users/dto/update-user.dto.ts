@@ -1,4 +1,4 @@
-import { IsEmail, IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
 import { AccountType } from '../../common/enums/account-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
 
@@ -28,4 +28,8 @@ export class UpdateUserDto {
   @IsOptional()
   @IsString()
   branchId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
 }
